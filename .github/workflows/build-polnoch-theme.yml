@@ -1,0 +1,53 @@
+name: Build Polnoch Theme (dylib)
+
+# Собирает только тему «Полночь» из Themes/PolnochTheme. Остальной проект не трогает.
+on:
+  push:
+    paths:
+      - "Themes/PolnochTheme/**"
+      - ".github/workflows/build-polnoch-theme.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      THEOS: ${{ github.workspace }}/theos
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.3.0"
+
+      - name: Checkout Theos
+        uses: actions/checkout@v4
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+
+      - name: Install build tools
+        run: |
+          brew install make dpkg ldid
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Build
+        working-directory: Themes/PolnochTheme
+        run: |
+          make clean || true
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mkdir -p out
+          find .theos/obj -name "PolnochTheme.dylib" -exec cp {} out/ \;
+          cp packages/*.deb out/ 2>/dev/null || true
+          ls -la out
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: PolnochTheme
+          path: Themes/PolnochTheme/out/
+          if-no-files-found: error

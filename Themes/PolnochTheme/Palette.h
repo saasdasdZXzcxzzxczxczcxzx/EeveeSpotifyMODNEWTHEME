@@ -1,0 +1,17 @@
+// Палитра «Полночь». Меняй значения тут и пересобирай.
+#pragma once
+
+#define PN_COLOR_BLACK        0x050506  // основной фон (чёрный)
+#define PN_COLOR_LIGHT_BLACK  0x1A1820  // карточки, панели (светло-чёрный)
+#define PN_COLOR_RAISED       0x24212C  // приподнятые элементы
+#define PN_COLOR_ACCENT       0x5E2FD0  // тёмно-фиолетовый
+#define PN_COLOR_SOFT         0xC9B6FF  // нежно-фиолетовый
+#define PN_COLOR_MUTED        0xA29FAB  // вторичный текст
+
+// Во что превращается фирменный зелёный: pnSoft (нежный) или pnAccent (тёмный).
+// С тёмным чёрные иконки на кнопках Play будут хуже видны.
+#define PN_GREEN_TARGET pnSoft
+
+// 1 — перекрашивать и слои CALayer/CAShapeLayer (больше покрытие), 0 — только UIKit.
+// Если Spotify вылетает на старте, сначала поставь 0.
+#define PN_HOOK_LAYERS 1
