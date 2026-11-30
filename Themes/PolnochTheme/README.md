@@ -13,6 +13,8 @@
 Все цвета лежат в `Palette.h`.
 
 ## Как собрать
+Сборка идёт на Linux (ubuntu-latest), Mac не нужен, очередей обычно нет.
+
 1. Включи Actions в репозитории. В форках они выключены по умолчанию: вкладка **Actions** → *I understand my workflows, go ahead and enable them*.
 2. Сборка запускается сама при каждом изменении в `Themes/PolnochTheme/`. Вручную её можно запустить так: **Actions → Build Polnoch Theme (dylib) → Run workflow**. Кнопка появится, когда workflow окажется в основной ветке.
 3. Когда сборка позеленеет, скачай внизу страницы артефакт **PolnochTheme**. Внутри `PolnochTheme.dylib` и `.deb`.
