@@ -111,7 +111,7 @@ struct BackgroundColorView: View {
 
 private struct BackgroundColorPreview: View {
     let options: HomeGradientOptions
-    private let base = UserDefaults.amoled ? Color.black : Color(hex: "#121212")
+    private let base = (UserDefaults.amoled || UserDefaults.midnight) ? Color.black : Color(hex: "#121212")
     private let screenHeight = UIScreen.main.bounds.height
 
     var body: some View {

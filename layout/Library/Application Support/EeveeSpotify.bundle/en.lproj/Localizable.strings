@@ -391,6 +391,7 @@ appearance_subtitle = "Theme, glass and layout";
 theme = "Theme";
 theme_footer = "Restart to apply.";
 amoled = "AMOLED black";
+midnight_theme = "Midnight (black & purple)";
 accent_color = "Accent color";
 home = "Home";
 home_subtitle = "Hide sections";

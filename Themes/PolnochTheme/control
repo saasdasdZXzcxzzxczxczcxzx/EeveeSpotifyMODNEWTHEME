@@ -1,9 +1,0 @@
-Package: com.polnoch.theme
-Name: Polnoch Theme
-Version: 0.2.0
-Architecture: iphoneos-arm64
-Description: Тема «Полночь» для Spotify: чёрный и фиолетовый, нижняя панель-капсула. Только внешний вид.
-Maintainer: you
-Author: you
-Section: Tweaks
-Depends: firmware (>= 14.0)

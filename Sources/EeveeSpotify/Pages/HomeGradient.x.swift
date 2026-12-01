@@ -249,7 +249,7 @@ enum HomeGradient {
             queue += view.subviews
             guard let fill = view.layer.backgroundColor, fill.alpha > 0.9 else { continue }
             let color = UIColor(cgColor: fill)
-            if color.isBaseSurface || (Theme.launchAmoled && isBlack(color)) { _ = EeveeInterceptBackground(view) { _ in } }
+            if color.isBaseSurface || (Theme.launchBlackBase && isBlack(color)) { _ = EeveeInterceptBackground(view) { _ in } }
         }
     }
 

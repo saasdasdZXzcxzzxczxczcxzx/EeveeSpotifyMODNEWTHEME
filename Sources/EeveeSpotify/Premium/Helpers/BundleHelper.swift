@@ -66,6 +66,7 @@ class BundleHelper {
     private static let builtInStrings: [String: String] = [
         "manage_downloads": "Manage downloads",
         "manage_downloads_subtitle": "Pixie offline downloads",
+        "midnight_theme": "Midnight (black & purple)",
     ]
     
     func resolveConfiguration() throws -> ResolveConfiguration {

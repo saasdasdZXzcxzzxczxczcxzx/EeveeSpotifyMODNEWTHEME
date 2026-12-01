@@ -9,11 +9,39 @@ static BOOL sAccentOn;
 static CGFloat sAccent[3];
 static const uint32_t kGreens[] = {0x1ED760, 0x1DB954};
 static atomic_long sGreyHits, sGreenHits, sInitHits;
+static BOOL sMidnight;
 
 static BOOL isBaseGrey(const CGFloat *c, size_t n) {
     if (n == 2) return c[0] > 0.01 && c[0] <= 0.10;
     if (n < 3) return NO;
     return c[0] > 0.01 && c[0] <= 0.10 && fabs(c[0] - c[1]) < 0.02 && fabs(c[1] - c[2]) < 0.02;
+}
+
+// «Полночь»: raised greys become a purple-tinted light black, secondary text a purple grey.
+static BOOL isNeutral(const CGFloat *c, size_t n) {
+    if (n == 2) return YES;
+    if (n < 3) return NO;
+    return fabs(c[0] - c[1]) < 0.02 && fabs(c[1] - c[2]) < 0.02;
+}
+
+static BOOL midnightGrey(CGFloat v, CGFloat alpha, BOOL surfaces, CGFloat out[3]) {
+    uint32_t rgb;
+    if (surfaces && alpha > 0.85 && v > 0.10 && v <= 0.19) rgb = 0x1A1820;
+    else if (surfaces && alpha > 0.85 && v > 0.19 && v <= 0.31) rgb = 0x24212C;
+    else if (v >= 0.62 && v <= 0.78) rgb = 0xA29FAB;
+    else return NO;
+    out[0] = ((rgb >> 16) & 0xFF) / 255.0;
+    out[1] = ((rgb >> 8) & 0xFF) / 255.0;
+    out[2] = (rgb & 0xFF) / 255.0;
+    return YES;
+}
+
+// Text colors are born as UIColors, so only the secondary-text band is swapped there.
+static BOOL midnightText(CGFloat *r, CGFloat *g, CGFloat *b) {
+    CGFloat c[3] = {*r, *g, *b}, out[3];
+    if (!isNeutral(c, 3) || !midnightGrey(c[0], 1, NO, out)) return NO;
+    *r = out[0]; *g = out[1]; *b = out[2];
+    return YES;
 }
 
 // The darker green variants keep their relation to the token as the same shade of the accent.
@@ -39,6 +67,17 @@ static CGColorRef copySwapped(CGColorRef color) {
     if (sAmoled && isBaseGrey(c, n)) {
         atomic_fetch_add_explicit(&sGreyHits, 1, memory_order_relaxed);
         return CGColorCreateGenericGray(0, CGColorGetAlpha(color));
+    }
+    if (sMidnight && isNeutral(c, n)) {
+        CGFloat out[3];
+        if (midnightGrey(c[0], CGColorGetAlpha(color), YES, out)) {
+            atomic_fetch_add_explicit(&sGreyHits, 1, memory_order_relaxed);
+            CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+            CGFloat comps[] = {out[0], out[1], out[2], CGColorGetAlpha(color)};
+            CGColorRef made = CGColorCreate(rgb, comps);
+            CGColorSpaceRelease(rgb);
+            return made;
+        }
     }
     if (n != 4) return NULL;
     CGFloat r = c[0], g = c[1], b = c[2];
@@ -66,16 +105,17 @@ static id swappedObject(id value) {
     count++; \
 } while (0)
 
-int EeveeInstallColorSwaps(BOOL amoled, NSInteger accentRGB) {
+int EeveeInstallColorSwaps(BOOL amoled, NSInteger accentRGB, BOOL midnight) {
     static dispatch_once_t once;
     __block int count = 0;
     dispatch_once(&once, ^{
         sAmoled = amoled;
+        sMidnight = midnight;
         sAccentOn = accentRGB >= 0 && accentRGB <= 0xFFFFFF;
         sAccent[0] = ((accentRGB >> 16) & 0xFF) / 255.0;
         sAccent[1] = ((accentRGB >> 8) & 0xFF) / 255.0;
         sAccent[2] = (accentRGB & 0xFF) / 255.0;
-        if (!sAmoled && !sAccentOn) return;
+        if (!sAmoled && !sAccentOn && !sMidnight) return;
 
         SWIZZLE_CGCOLOR_SETTER(CALayer.class, @selector(setBackgroundColor:));
 
@@ -103,7 +143,7 @@ int EeveeInstallColorSwaps(BOOL amoled, NSInteger accentRGB) {
         if (init) {
             UIColor *(*orig)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat) = (void *)method_getImplementation(init);
             method_setImplementation(init, imp_implementationWithBlock(^UIColor *(id self_, CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
-                if (swapGreen(&r, &g, &b)) atomic_fetch_add_explicit(&sInitHits, 1, memory_order_relaxed);
+                if (swapGreen(&r, &g, &b) || (sMidnight && midnightText(&r, &g, &b))) atomic_fetch_add_explicit(&sInitHits, 1, memory_order_relaxed);
                 return orig(self_, @selector(initWithRed:green:blue:alpha:), r, g, b, a);
             }));
             count++;
@@ -112,7 +152,7 @@ int EeveeInstallColorSwaps(BOOL amoled, NSInteger accentRGB) {
         if (make) {
             UIColor *(*orig)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat) = (void *)method_getImplementation(make);
             method_setImplementation(make, imp_implementationWithBlock(^UIColor *(id self_, CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
-                if (swapGreen(&r, &g, &b)) atomic_fetch_add_explicit(&sInitHits, 1, memory_order_relaxed);
+                if (swapGreen(&r, &g, &b) || (sMidnight && midnightText(&r, &g, &b))) atomic_fetch_add_explicit(&sInitHits, 1, memory_order_relaxed);
                 return orig(self_, @selector(colorWithRed:green:blue:alpha:), r, g, b, a);
             }));
             count++;

@@ -229,6 +229,7 @@ appearance_subtitle = "Тема, стекло и макет";
 theme = "Тема";
 theme_footer = "Перезапустите, чтобы применить.";
 amoled = "Чёрный AMOLED";
+midnight_theme = "Полночь (чёрный и фиолетовый)";
 accent_color = "Акцентный цвет";
 home = "Главная";
 home_subtitle = "Скрыть разделы";

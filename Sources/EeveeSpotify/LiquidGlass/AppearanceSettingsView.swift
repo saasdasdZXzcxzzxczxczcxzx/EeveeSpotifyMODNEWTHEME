@@ -3,6 +3,7 @@ import UIKit
 
 struct AppearanceSettingsView: View {
     @State private var amoled = UserDefaults.amoled
+    @State private var midnight = UserDefaults.midnight
     @AppStorage("eeveeAccent", store: UserDefaults.container) private var accent = -1
     @State private var roundedArtwork = UserDefaults.roundedArtwork
     @State private var glass = UserDefaults.liquidGlassOptions
@@ -45,6 +46,7 @@ struct AppearanceSettingsView: View {
             }
 
             Section(header: Text("theme".localized), footer: Text("theme_footer".localized)) {
+                SettingsToggle(title: "midnight_theme".localized, icon: "moon.stars.fill", color: Color(hex: "#5E2FD0"), isOn: $midnight)
                 SettingsToggle(title: "amoled".localized, icon: "moon.fill", color: Color(hex: "#3A3A3C"), isOn: $amoled)
                 accentRow
                 SettingsToggle(title: "rounded_artwork".localized, icon: "square.on.square", color: .orange, isOn: $roundedArtwork)
@@ -80,13 +82,14 @@ struct AppearanceSettingsView: View {
                 }
             }
 
-            SettingsResetSection(visible: amoled || accent >= 0 || roundedArtwork) {
+            SettingsResetSection(visible: midnight || amoled || accent >= 0 || roundedArtwork) {
+                midnight = false
                 amoled = false
                 accent = -1
                 roundedArtwork = false
             }
 
-            if amoled != Theme.launchAmoled || accent != Theme.launchAccent || roundedArtwork != launchRounded {
+            if midnight != Theme.launchMidnight || amoled != Theme.launchAmoled || accent != Theme.launchAccent || roundedArtwork != launchRounded {
                 Section {
                     Button(action: exitApplication) {
                         Text("restart_now".localized).fontWeight(.semibold).frame(maxWidth: .infinity)
@@ -99,6 +102,7 @@ struct AppearanceSettingsView: View {
         }
         .eeveeSettingsStyle()
         .onChange(of: amoled) { UserDefaults.amoled = $0 }
+        .onChange(of: midnight) { UserDefaults.midnight = $0 }
         .onChange(of: roundedArtwork) { UserDefaults.roundedArtwork = $0 }
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: .eeveeTabBarOptionsChanged)) { _ in refresh() }
@@ -111,13 +115,16 @@ struct AppearanceSettingsView: View {
         tabs = UserDefaults.tabBarOptions
     }
 
+    // With «Полночь» on and no accent picked, the soft purple is what the app uses.
+    private var shownAccent: Int { accent >= 0 ? accent : (midnight ? Theme.midnightAccent : -1) }
+
     private var accentRow: some View {
         HStack {
             ColorPicker(selection: Binding(
-                get: { Color(Theme.color(Theme.accentOrGreen(accent))) },
+                get: { Color(Theme.color(Theme.accentOrGreen(shownAccent))) },
                 set: { accent = Theme.rgb(of: UIColor($0)) }
             ), supportsOpacity: false) {
-                SettingsLabel(title: "accent_color".localized, icon: "paintpalette.fill", color: Color(Theme.color(Theme.accentOrGreen(accent))))
+                SettingsLabel(title: "accent_color".localized, icon: "paintpalette.fill", color: Color(Theme.color(Theme.accentOrGreen(shownAccent))))
             }
             if accent >= 0 {
                 Button { accent = -1 } label: { Image(systemName: "arrow.uturn.backward.circle.fill").foregroundColor(.secondary) }
