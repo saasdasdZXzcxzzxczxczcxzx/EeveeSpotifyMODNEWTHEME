@@ -3,16 +3,21 @@
 // фиолетово-серый вторичный текст.
 //
 // Отдельный dylib: не зависит от кода EeveeSpotify и работает с любым Spotify.
-// Хуки идут через ObjC runtime (генератор "internal"), CydiaSubstrate не нужен.
-// Сам расчёт цвета — чистая математика без UIKit: слои красятся и из фоновых потоков.
+// Цвета Spotify — токены, которые создаются через UIColor(red:green:blue:alpha:),
+// поэтому главный перехват — в момент рождения цвета. Остальные хуки добирают слои,
+// градиенты и анимации. Расчёт цвета — чистая математика без UIKit: слои красятся
+// и из фоновых потоков.
 
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#import <stdatomic.h>
 #import "Palette.h"
 
 typedef struct { CGFloat r, g, b; } PNRGB;
 static PNRGB pnBlack, pnLightBlack, pnRaised, pnAccent, pnSoft, pnMuted;
 static CGColorSpaceRef pnRGBSpace;
+static atomic_long pnBirthHits, pnLayerHits, pnViewHits;
 
 static PNRGB PNFromHex(uint32_t h) {
     return (PNRGB){ ((h >> 16) & 0xFF) / 255.0, ((h >> 8) & 0xFF) / 255.0, (h & 0xFF) / 255.0 };
@@ -36,9 +41,9 @@ static BOOL PNMapRGB(CGFloat r, CGFloat g, CGFloat b, CGFloat a, PNRGB *out) {
     // Нейтральные серые: фоны и вторичный текст.
     if (s < 0.10) {
         if (a > 0.85) {
-            if (v < 0.095) { *out = pnBlack; return YES; }       // #000, #121212, #181818
-            if (v < 0.19)  { *out = pnLightBlack; return YES; }  // #1F1F1F, #242424, #2A2A2A
-            if (v < 0.31)  { *out = pnRaised; return YES; }      // #333, #3E3E3E, #4D4D4D
+            if (v > 0.01 && v < 0.095) { *out = pnBlack; return YES; }  // #121212, #181818
+            if (v >= 0.095 && v < 0.19) { *out = pnLightBlack; return YES; } // #1F1F1F … #2A2A2A
+            if (v >= 0.19 && v < 0.31)  { *out = pnRaised; return YES; }     // #333 … #4D4D4D
         }
         if (v > 0.62 && v < 0.78) { *out = pnMuted; return YES; } // #A7A7A7, #B3B3B3
     }
@@ -51,10 +56,10 @@ static UIColor *PNMapUI(UIColor *c) {
     if (![c getRed:&r green:&g blue:&b alpha:&a]) return c;
     PNRGB o;
     if (!PNMapRGB(r, g, b, a, &o)) return c;
+    atomic_fetch_add_explicit(&pnViewHits, 1, memory_order_relaxed);
     return [UIColor colorWithRed:o.r green:o.g blue:o.b alpha:a];
 }
 
-#if PN_HOOK_LAYERS
 // Возвращает новый CGColor (его надо отпустить) или NULL, если цвет не меняется.
 static CGColorRef PNCopyMappedCG(CGColorRef c) {
     if (!c || CFGetTypeID(c) != CGColorGetTypeID()) return NULL;
@@ -69,10 +74,18 @@ static CGColorRef PNCopyMappedCG(CGColorRef c) {
     else return NULL;
     PNRGB o;
     if (!PNMapRGB(r, g, b, a, &o)) return NULL;
+    atomic_fetch_add_explicit(&pnLayerHits, 1, memory_order_relaxed);
     CGFloat comps[4] = { o.r, o.g, o.b, a };
     return CGColorCreate(pnRGBSpace, comps);
 }
-#endif
+
+static id PNMapObject(id value) {
+    if (!value || CFGetTypeID((__bridge CFTypeRef)value) != CGColorGetTypeID()) return value;
+    CGColorRef m = PNCopyMappedCG((__bridge CGColorRef)value);
+    return m ? (__bridge_transfer id)m : value;
+}
+
+#pragma mark - UIKit
 
 %hook UIView
 - (void)setBackgroundColor:(UIColor *)color { %orig(PNMapUI(color)); }
@@ -87,24 +100,114 @@ static CGColorRef PNCopyMappedCG(CGColorRef c) {
 - (void)setTitleColor:(UIColor *)color forState:(UIControlState)state { %orig(PNMapUI(color), state); }
 %end
 
+#pragma mark - Слои, градиенты, анимации
+
 #if PN_HOOK_LAYERS
-// Spotify часто красит слои напрямую, минуя UIView.
 %hook CALayer
 - (void)setBackgroundColor:(CGColorRef)color {
-    CGColorRef mapped = PNCopyMappedCG(color);
-    %orig(mapped ?: color);
-    if (mapped) CGColorRelease(mapped);
+    CGColorRef m = PNCopyMappedCG(color);
+    %orig(m ?: color);
+    if (m) CGColorRelease(m);
 }
 %end
 
-// Иконки и кнопки, нарисованные фигурами.
 %hook CAShapeLayer
 - (void)setFillColor:(CGColorRef)color {
-    CGColorRef mapped = PNCopyMappedCG(color);
-    %orig(mapped ?: color);
-    if (mapped) CGColorRelease(mapped);
+    CGColorRef m = PNCopyMappedCG(color);
+    %orig(m ?: color);
+    if (m) CGColorRelease(m);
+}
+- (void)setStrokeColor:(CGColorRef)color {
+    CGColorRef m = PNCopyMappedCG(color);
+    %orig(m ?: color);
+    if (m) CGColorRelease(m);
 }
 %end
+
+// Иначе шапки с градиентом упираются в старый #121212 и видна граница.
+%hook CAGradientLayer
+- (void)setColors:(NSArray *)colors {
+    NSMutableArray *out = nil;
+    for (NSUInteger i = 0; i < colors.count; i++) {
+        id v = PNMapObject(colors[i]);
+        if (v == colors[i]) continue;
+        if (!out) out = [colors mutableCopy];
+        out[i] = v;
+    }
+    %orig(out ?: colors);
+}
+%end
+
+%hook CABasicAnimation
+- (void)setFromValue:(id)value { %orig(PNMapObject(value)); }
+- (void)setToValue:(id)value { %orig(PNMapObject(value)); }
+%end
+#endif
+
+#pragma mark - Рождение цвета: UIColor(red:green:blue:alpha:)
+
+// Так же, как в EeveeSpotify: через method_setImplementation, без Logos для init-метода.
+static void PNInstallColorBirthHooks(void) {
+    Method init = class_getInstanceMethod(UIColor.class, @selector(initWithRed:green:blue:alpha:));
+    if (init) {
+        UIColor *(*orig)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat) = (void *)method_getImplementation(init);
+        method_setImplementation(init, imp_implementationWithBlock(^UIColor *(id self_, CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+            PNRGB o;
+            if (PNMapRGB(r, g, b, a, &o)) {
+                atomic_fetch_add_explicit(&pnBirthHits, 1, memory_order_relaxed);
+                r = o.r; g = o.g; b = o.b;
+            }
+            return orig(self_, @selector(initWithRed:green:blue:alpha:), r, g, b, a);
+        }));
+    }
+    Method make = class_getClassMethod(UIColor.class, @selector(colorWithRed:green:blue:alpha:));
+    if (make) {
+        UIColor *(*orig)(id, SEL, CGFloat, CGFloat, CGFloat, CGFloat) = (void *)method_getImplementation(make);
+        method_setImplementation(make, imp_implementationWithBlock(^UIColor *(id self_, CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+            PNRGB o;
+            if (PNMapRGB(r, g, b, a, &o)) {
+                atomic_fetch_add_explicit(&pnBirthHits, 1, memory_order_relaxed);
+                r = o.r; g = o.g; b = o.b;
+            }
+            return orig(self_, @selector(colorWithRed:green:blue:alpha:), r, g, b, a);
+        }));
+    }
+}
+
+#pragma mark - Проверочная плашка
+
+#if PN_DEBUG_BANNER
+static void PNShowBanner(void) {
+    UIWindow *win = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+            if (w.isKeyWindow) { win = w; break; }
+        }
+        if (win) break;
+    }
+    if (!win) return;
+
+    UILabel *label = [UILabel new];
+    label.text = [NSString stringWithFormat:@"Полночь загружена · цвета %ld · слои %ld · вью %ld",
+                  atomic_load(&pnBirthHits), atomic_load(&pnLayerHits), atomic_load(&pnViewHits)];
+    label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    label.textColor = UIColor.whiteColor;
+    label.textAlignment = NSTextAlignmentCenter;
+    label.backgroundColor = [UIColor colorWithRed:pnAccent.r green:pnAccent.g blue:pnAccent.b alpha:1];
+    label.layer.cornerRadius = 16;
+    label.clipsToBounds = YES;
+
+    CGFloat maxW = win.bounds.size.width - 32;
+    CGFloat w = MIN(maxW, [label sizeThatFits:CGSizeMake(maxW, 32)].width + 32);
+    label.frame = CGRectMake((win.bounds.size.width - w) / 2, win.safeAreaInsets.top + 8, w, 32);
+    label.alpha = 0;
+    [win addSubview:label];
+    [UIView animateWithDuration:0.3 animations:^{ label.alpha = 1; } completion:^(BOOL done) {
+        [UIView animateWithDuration:0.4 delay:5 options:0 animations:^{ label.alpha = 0; }
+                         completion:^(BOOL gone) { [label removeFromSuperview]; }];
+    }];
+}
 #endif
 
 %ctor {
@@ -115,5 +218,21 @@ static CGColorRef PNCopyMappedCG(CGColorRef c) {
     pnAccent     = PNFromHex(PN_COLOR_ACCENT);
     pnSoft       = PNFromHex(PN_COLOR_SOFT);
     pnMuted      = PNFromHex(PN_COLOR_MUTED);
+    PNInstallColorBirthHooks();
     %init;
+    NSLog(@"[PolnochTheme] loaded");
+
+#if PN_DEBUG_BANNER
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                      object:nil
+                                                       queue:NSOperationQueue.mainQueue
+                                                  usingBlock:^(NSNotification *note) {
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                PNShowBanner();
+            });
+        });
+    }];
+#endif
 }
