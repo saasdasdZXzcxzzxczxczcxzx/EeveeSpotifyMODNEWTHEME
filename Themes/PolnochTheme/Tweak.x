@@ -87,6 +87,8 @@ static id PNMapObject(id value) {
 
 #pragma mark - UIKit
 
+%group Setters
+
 %hook UIView
 - (void)setBackgroundColor:(UIColor *)color { %orig(PNMapUI(color)); }
 - (void)setTintColor:(UIColor *)color { %orig(PNMapUI(color)); }
@@ -102,7 +104,10 @@ static id PNMapObject(id value) {
 
 #pragma mark - Слои, градиенты, анимации
 
-#if PN_HOOK_LAYERS
+%end // Setters
+
+%group Layers
+
 %hook CALayer
 - (void)setBackgroundColor:(CGColorRef)color {
     CGColorRef m = PNCopyMappedCG(color);
@@ -142,7 +147,8 @@ static id PNMapObject(id value) {
 - (void)setFromValue:(id)value { %orig(PNMapObject(value)); }
 - (void)setToValue:(id)value { %orig(PNMapObject(value)); }
 %end
-#endif
+
+%end // Layers
 
 #pragma mark - Рождение цвета: UIColor(red:green:blue:alpha:)
 
@@ -185,7 +191,7 @@ static int pnCardMisses;
 static BOOL PNOpaque(UIColor *c) {
     CGFloat a = 0;
     if (!c) return NO;
-    [c getWhite:NULL alpha:&a];
+    a = CGColorGetAlpha(c.CGColor);
     return a > 0.9;
 }
 
@@ -334,10 +340,12 @@ static void PNShowBanner(void) {
     pnAccent     = PNFromHex(PN_COLOR_ACCENT);
     pnSoft       = PNFromHex(PN_COLOR_SOFT);
     pnMuted      = PNFromHex(PN_COLOR_MUTED);
-    PNInstallColorBirthHooks();
-    %init;
+    // Части включаются по отдельности, чтобы можно было найти ту, из-за которой падает.
+    if (PN_ENABLE_BIRTH) PNInstallColorBirthHooks();
+    if (PN_ENABLE_SETTERS) %init(Setters);
+    if (PN_ENABLE_LAYERS) %init(Layers);
     // Класс мини-плеера может подгрузиться позже, тогда пробуем ещё раз после запуска.
-    if (!PNInstallMiniPlayerHook()) {
+    if (PN_ENABLE_MINI && !PNInstallMiniPlayerHook()) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil
                                                            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             PNInstallMiniPlayerHook();

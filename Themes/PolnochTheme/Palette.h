@@ -23,3 +23,17 @@
 // Мини-плеер-карточка: ровный светло-чёрный фон вместо цвета обложки, скругления.
 #define PN_MINI_PLAYER_CARD   1
 #define PN_MINI_PLAYER_RADIUS 20.0
+
+// Какие части темы включены (сборка подставляет свои значения для тестовых вариантов).
+#ifndef PN_ENABLE_BIRTH
+#define PN_ENABLE_BIRTH 1     // цвета при создании UIColor
+#endif
+#ifndef PN_ENABLE_SETTERS
+#define PN_ENABLE_SETTERS 1   // UIView/UILabel/UIButton
+#endif
+#ifndef PN_ENABLE_LAYERS
+#define PN_ENABLE_LAYERS PN_HOOK_LAYERS // CALayer, градиенты, анимации
+#endif
+#ifndef PN_ENABLE_MINI
+#define PN_ENABLE_MINI 1      // мини-плеер-карточка
+#endif

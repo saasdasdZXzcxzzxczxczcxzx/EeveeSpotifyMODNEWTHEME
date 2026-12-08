@@ -47,16 +47,27 @@ jobs:
       - name: Build
         working-directory: Themes/PolnochTheme
         run: |
-          make clean || true
-          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
           mkdir -p out
-          find .theos/obj -name "PolnochTheme.dylib" -exec cp {} out/ \;
+          build() {
+            make clean >/dev/null 2>&1 || true
+            make FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ADDITIONAL_CFLAGS="$2"
+            cp "$(find .theos/obj -name PolnochTheme.dylib | head -1)" "out/PolnochTheme-$1.dylib"
+          }
+          # Тестовые варианты: чтобы найти часть, из-за которой Spotify падает.
+          build 0-empty    "-DPN_ENABLE_BIRTH=0 -DPN_ENABLE_SETTERS=0 -DPN_ENABLE_LAYERS=0 -DPN_ENABLE_MINI=0"
+          build 1-mini     "-DPN_ENABLE_BIRTH=0 -DPN_ENABLE_SETTERS=0 -DPN_ENABLE_LAYERS=0"
+          build 2-setters  "-DPN_ENABLE_BIRTH=0 -DPN_ENABLE_LAYERS=0 -DPN_ENABLE_MINI=0"
+          build 3-layers   "-DPN_ENABLE_BIRTH=0 -DPN_ENABLE_SETTERS=0 -DPN_ENABLE_MINI=0"
+          build 4-birth    "-DPN_ENABLE_SETTERS=0 -DPN_ENABLE_LAYERS=0 -DPN_ENABLE_MINI=0"
+          make clean >/dev/null 2>&1 || true
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          find .theos/obj -name "PolnochTheme.dylib" -exec cp {} out/PolnochTheme-full.dylib \;
           cp packages/*.deb out/ 2>/dev/null || true
           ls -la out
           echo "== linked libraries =="
           OTOOL=$(ls "$THEOS"/toolchain/linux/iphone/bin/*otool* 2>/dev/null | head -1)
-          if [ -n "$OTOOL" ]; then "$OTOOL" -L out/PolnochTheme.dylib; else strings out/PolnochTheme.dylib | grep -E "^/(usr|System|Library)" ; fi
-          if strings out/PolnochTheme.dylib | grep -q CydiaSubstrate; then echo "ERROR: still links CydiaSubstrate"; exit 1; fi
+          if [ -n "$OTOOL" ]; then "$OTOOL" -L out/PolnochTheme-full.dylib; else strings out/PolnochTheme-full.dylib | grep -E "^/(usr|System|Library)" ; fi
+          if cat out/*.dylib | strings | grep -q CydiaSubstrate; then echo "ERROR: still links CydiaSubstrate"; exit 1; fi
 
       - name: Upload
         uses: actions/upload-artifact@v4
