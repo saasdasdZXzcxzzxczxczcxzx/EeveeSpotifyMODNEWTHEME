@@ -345,10 +345,14 @@ static void PNShowBanner(void) {
     if (PN_ENABLE_SETTERS) %init(Setters);
     if (PN_ENABLE_LAYERS) %init(Layers);
     // Класс мини-плеера может подгрузиться позже, тогда пробуем ещё раз после запуска.
-    if (PN_ENABLE_MINI && !PNInstallMiniPlayerHook()) {
+    // Классы Spotify (Swift) нельзя трогать, пока приложение не запустилось: это роняло его на старте.
+    if (PN_ENABLE_MINI) {
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil
                                                            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-            PNInstallMiniPlayerHook();
+            if (PNInstallMiniPlayerHook()) return;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                PNInstallMiniPlayerHook();
+            });
         }];
     }
     NSLog(@"[PolnochTheme] loaded");
