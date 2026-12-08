@@ -184,6 +184,20 @@ static void PNInstallColorBirthHooks(void) {
 #pragma mark - Мини-плеер-карточка (как в прототипе)
 
 #define PN_FILL_TAG 0x504E
+static NSString *pnMiniDisabledStep;   // не nil: в прошлый раз упали на этом шаге, мини-плеер выключен
+static BOOL pnStyling;
+
+// Шаги пишутся сразу на диск: если Spotify упадёт, при следующем запуске видно, где.
+static void PNStep(NSString *step) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setObject:step forKey:@"PolnochMiniStep"];
+    [d synchronize];
+}
+static void PNMiniArm(BOOL armed) {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    [d setBool:armed forKey:@"PolnochMiniArmed"];
+    [d synchronize];
+}
 static __weak UIView *pnCard;
 static __weak UIView *pnArtwork;
 static int pnCardMisses;
@@ -198,7 +212,7 @@ static BOOL PNOpaque(UIColor *c) {
 // Самая широкая непрозрачная полоса высотой с мини-плеер.
 static UIView *PNFindCard(UIView *root) {
     UIView *best = nil; CGFloat bestArea = 0;
-    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
+    NSMutableArray<UIView *> *queue = [root.subviews mutableCopy];
     while (queue.count) {
         UIView *v = queue.firstObject; [queue removeObjectAtIndex:0];
         [queue addObjectsFromArray:v.subviews];
@@ -228,9 +242,12 @@ static UIView *PNFindArtwork(UIView *card) {
 }
 
 static void PNStyleMiniPlayer(UIViewController *container) {
-    if (!PN_MINI_PLAYER_CARD || !container.isViewLoaded) return;
+    if (!PN_MINI_PLAYER_CARD || pnMiniDisabledStep || pnStyling || !container.isViewLoaded) return;
+    pnStyling = YES;
+    @try {
     UIView *host = container.view;
     if (![pnCard isDescendantOfView:host]) {
+        PNStep(@"поиск карточки");
         UIView *found = PNFindCard(host);
         if (!found) {
             if (pnCardMisses++ < 10) {
@@ -239,13 +256,14 @@ static void PNStyleMiniPlayer(UIViewController *container) {
                     if (weakContainer) PNStyleMiniPlayer(weakContainer);
                 });
             }
+            pnStyling = NO;
             return;
         }
         pnCard = found; pnArtwork = nil; pnCardMisses = 0;
         NSLog(@"[PolnochTheme] mini player card %@ %@", NSStringFromClass(found.class), NSStringFromCGRect(found.frame));
     }
     UIView *card = pnCard;
-    if (!card) return;
+    if (!card) { pnStyling = NO; return; }
 
     // Своя заливка поверх цвета обложки, который Spotify ставит карточке.
     UIView *fill = [card viewWithTag:PN_FILL_TAG];
@@ -256,22 +274,26 @@ static void PNStyleMiniPlayer(UIViewController *container) {
         fill.backgroundColor = [UIColor colorWithRed:pnRaised.r green:pnRaised.g blue:pnRaised.b alpha:1];
         fill.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     }
-    if (card.subviews.firstObject != fill) [card insertSubview:fill atIndex:0];
+    // Вставляем один раз и больше не двигаем, чтобы не спорить со Spotify за порядок слоёв.
+    if (fill.superview != card) { PNStep(@"заливка"); [card insertSubview:fill atIndex:0]; }
     if (!CGRectEqualToRect(fill.frame, card.bounds)) fill.frame = card.bounds;
 
     if (card.layer.cornerRadius != PN_MINI_PLAYER_RADIUS) {
+        PNStep(@"скругление");
         card.layer.cornerRadius = PN_MINI_PLAYER_RADIUS;
         if (@available(iOS 13.0, *)) card.layer.cornerCurve = kCACornerCurveContinuous;
     }
     card.clipsToBounds = YES;
 
-    if (![pnArtwork isDescendantOfView:card]) pnArtwork = PNFindArtwork(card);
+    if (![pnArtwork isDescendantOfView:card]) { PNStep(@"обложка"); pnArtwork = PNFindArtwork(card); }
     UIView *art = pnArtwork;
     if (art && art.layer.cornerRadius != 12) {
         art.layer.cornerRadius = 12;
         if (@available(iOS 13.0, *)) art.layer.cornerCurve = kCACornerCurveContinuous;
         art.clipsToBounds = YES;
     }
+    PNStep(@"готово");
+    } @finally { pnStyling = NO; }
 }
 
 static void (*pnOrigBarLayout)(id, SEL);
@@ -283,12 +305,14 @@ static void PNBarLayout(UIViewController *self, SEL _cmd) {
 static BOOL PNInstallMiniPlayerHook(void) {
     static BOOL done = NO;
     if (done) return YES;
+    PNStep(@"поиск класса");
     Class cls = objc_getClass("_TtC18NowPlaying_BarImpl36NowPlayingBarContainerViewController");
     if (!cls) return NO;
     SEL sel = @selector(viewDidLayoutSubviews);
     Method m = class_getInstanceMethod(cls, sel);
     if (!m) return NO;
     IMP inherited = method_getImplementation(m);
+    PNStep(@"подключение");
     if (class_addMethod(cls, sel, (IMP)PNBarLayout, method_getTypeEncoding(m))) pnOrigBarLayout = (void *)inherited;
     else pnOrigBarLayout = (void *)method_setImplementation(m, (IMP)PNBarLayout);
     done = YES;
@@ -311,18 +335,20 @@ static void PNShowBanner(void) {
     if (!win) return;
 
     UILabel *label = [UILabel new];
-    label.text = [NSString stringWithFormat:@"Полночь загружена · цвета %ld · слои %ld · мини-плеер %@",
-                  atomic_load(&pnBirthHits), atomic_load(&pnLayerHits), pnCard ? @"да" : @"нет"];
+    label.text = [NSString stringWithFormat:@"Полночь · цвета %ld · слои %ld · мини-плеер %@",
+                  atomic_load(&pnBirthHits), atomic_load(&pnLayerHits), pnMiniDisabledStep ? [@"выкл, падал на шаге: " stringByAppendingString:pnMiniDisabledStep]
+                  : (pnCard ? @"да" : [@"нет, шаг: " stringByAppendingString:([NSUserDefaults.standardUserDefaults stringForKey:@"PolnochMiniStep"] ?: @"-")])];
     label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     label.textColor = UIColor.whiteColor;
     label.textAlignment = NSTextAlignmentCenter;
     label.backgroundColor = [UIColor colorWithRed:pnAccent.r green:pnAccent.g blue:pnAccent.b alpha:1];
-    label.layer.cornerRadius = 16;
+    label.layer.cornerRadius = 14;
     label.clipsToBounds = YES;
 
     CGFloat maxW = win.bounds.size.width - 32;
-    CGFloat w = MIN(maxW, [label sizeThatFits:CGSizeMake(maxW, 32)].width + 32);
-    label.frame = CGRectMake((win.bounds.size.width - w) / 2, win.safeAreaInsets.top + 8, w, 32);
+    label.numberOfLines = 2;
+    CGFloat w = MIN(maxW, [label sizeThatFits:CGSizeMake(maxW, 44)].width + 32);
+    label.frame = CGRectMake((win.bounds.size.width - w) / 2, win.safeAreaInsets.top + 8, w, 44);
     label.alpha = 0;
     [win addSubview:label];
     [UIView animateWithDuration:0.3 animations:^{ label.alpha = 1; } completion:^(BOOL done) {
@@ -347,6 +373,18 @@ static void PNShowBanner(void) {
     // Класс мини-плеера может подгрузиться позже, тогда пробуем ещё раз после запуска.
     // Классы Spotify (Swift) нельзя трогать, пока приложение не запустилось: это роняло его на старте.
     if (PN_ENABLE_MINI) {
+        NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+        if ([d boolForKey:@"PolnochMiniArmed"]) {
+            // В прошлый раз Spotify закрылся, пока мини-плеер ещё не отработал: этот запуск без него.
+            pnMiniDisabledStep = [d stringForKey:@"PolnochMiniStep"] ?: @"?";
+            PNMiniArm(NO);   // следующий запуск попробует снова
+        }
+    }
+    if (PN_ENABLE_MINI && !pnMiniDisabledStep) {
+        PNMiniArm(YES);
+        PNStep(@"загрузка");
+        // 8 секунд без падения: считаем, что всё в порядке.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ PNMiniArm(NO); });
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil
                                                            queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
             if (PNInstallMiniPlayerHook()) return;
