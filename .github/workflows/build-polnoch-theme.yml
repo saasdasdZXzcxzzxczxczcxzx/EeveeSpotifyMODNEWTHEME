@@ -1,0 +1,66 @@
+name: Build Polnoch Theme (dylib)
+
+# Собирает только тему «Полночь» из Themes/PolnochTheme. Остальной проект не трогает.
+# Собирается на Linux: у бесплатных macOS-раннеров бывают очереди по 15+ минут.
+on:
+  push:
+    paths:
+      - "Themes/PolnochTheme/**"
+      - ".github/workflows/build-polnoch-theme.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      THEOS: ${{ github.workspace }}/theos
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl git unzip xz-utils libxml2 zlib1g-dev
+
+      - name: Checkout Theos
+        uses: actions/checkout@v4
+        with:
+          repository: theos/theos
+          path: theos
+          submodules: recursive
+
+      - name: Install iOS toolchain and SDK
+        run: |
+          mkdir -p "$THEOS/toolchain" "$THEOS/sdks"
+          curl -fsSL "https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz" | tar -xJ -C "$THEOS/toolchain"
+          curl -fsSL "https://github.com/theos/sdks/archive/refs/heads/master.tar.gz" | tar -xz -C /tmp
+          mv /tmp/sdks-master/*.sdk "$THEOS/sdks/"
+          if ! command -v ldid >/dev/null && [ ! -x "$THEOS/toolchain/linux/iphone/bin/ldid" ]; then
+            curl -fsSL "https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64" -o /tmp/ldid
+            chmod +x /tmp/ldid && sudo mv /tmp/ldid /usr/local/bin/ldid
+          fi
+          ls "$THEOS/toolchain/linux/iphone/bin" | head -20
+          ls "$THEOS/sdks"
+
+      - name: Build
+        working-directory: Themes/PolnochTheme
+        run: |
+          make clean || true
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+          mkdir -p out
+          find .theos/obj -name "PolnochTheme.dylib" -exec cp {} out/ \;
+          cp packages/*.deb out/ 2>/dev/null || true
+          ls -la out
+          echo "== linked libraries =="
+          OTOOL=$(ls "$THEOS"/toolchain/linux/iphone/bin/*otool* 2>/dev/null | head -1)
+          if [ -n "$OTOOL" ]; then "$OTOOL" -L out/PolnochTheme.dylib; else strings out/PolnochTheme.dylib | grep -E "^/(usr|System|Library)" ; fi
+          if strings out/PolnochTheme.dylib | grep -q CydiaSubstrate; then echo "ERROR: still links CydiaSubstrate"; exit 1; fi
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: PolnochTheme
+          path: Themes/PolnochTheme/out/
+          if-no-files-found: error
