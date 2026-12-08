@@ -231,6 +231,7 @@ struct EeveeSpotify: Tweak {
 
         activateTelemetryBlock()
         activateTheme()
+        activateMidnightNowPlayingBar()
         activateLiquidGlass()
         activatePlayerGestures()
         activatePlayerHaptics()

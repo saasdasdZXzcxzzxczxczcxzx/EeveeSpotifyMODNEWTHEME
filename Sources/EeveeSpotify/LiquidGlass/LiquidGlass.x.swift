@@ -99,7 +99,8 @@ func activateLiquidGlass() {
         tabBar = activate(GlassTabBarGroup(), GlassTabBarViewHook.targetName, GlassTabBarContainerHook.targetName)
         add("tab bar", tabBar)
     }
-    if options.nowPlayingBar {
+    // «Полночь» styles the mini player itself; both on the same card would fight.
+    if options.nowPlayingBar && !Theme.launchMidnight {
         nowPlaying = activate(GlassNowPlayingBarGroup(), GlassNowPlayingBarContainerHook.targetName, GlassNowPlayingBarHook.targetName)
         add("now playing bar", nowPlaying)
     }
